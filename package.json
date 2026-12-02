@@ -1,10 +1,15 @@
 {
   "name": "secret-hitler-online",
-  "version": "3.0.0",
-  "description": "Online fan adaptation of Secret Hitler (CC BY-NC-SA 4.0) – shared board or personal devices, CZ/EN",
+  "version": "4.0.0",
+  "description": "Online fan adaptation of Secret Hitler (CC BY-NC-SA 4.0) – Classic + Rote Kapelle expansion, shared board or personal devices, CZ/EN",
   "main": "server.js",
   "license": "CC-BY-NC-SA-4.0",
   "private": true,
   "engines": { "node": ">=18" },
-  "scripts": { "start": "node server.js" }
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/verify.js",
+    "simulate": "node test/simulate.js 5000 smart",
+    "simulate:stress": "node test/simulate.js 10000 random"
+  }
 }
