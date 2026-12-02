@@ -1,280 +1,197 @@
 'use strict';
-const assert = require('assert');
-const E = require('../server');
-const {act,view,startGame,convertToCommunist,enact,executePlayer,applyEmergency,communistPowerTrack,makePolicyDeck,recommendedRoles} = E;
-function room(n=10, extensions={}) {
-  const players=Array.from({length:n},(_,i)=>({id:'p'+i,token:'tok'+i,name:'P'+i,alive:true,role:null,party:null}));
-  return {code:'TEST',mode:'personal',players,hostId:'p0',boardToken:null,status:'lobby',game:null,
-    settings:{roleCounts:null,extensions:{communists:false,capitalist:false,anarchist:false,monarchist:false,antiPolicies:false,emergencyPowers:false,extendedLiberalTrack:false,...extensions}},
-    chat:[],chatSeq:0,clients:new Map(),lastActive:Date.now(),nextPid:n+1,gameNo:0};
-}
-function gameState(r, extensions={}, roles=[]) {
-  r.status='playing'; r.settings.extensions={...r.settings.extensions,...extensions};
-  r.players.forEach((p,i)=>{p.role=roles[i]||'liberal';p.party=p.role==='liberal'?'liberal':p.role==='communist'||p.role==='anarchist'||p.role==='roteKapelle'?'communist':p.role==='capitalist'?'capitalist':'fascist';p.alive=true;});
-  r.game={phase:'nominate',playerCount:r.players.length,roleCounts:{communist:r.players.filter(p=>p.party==='communist'&&p.role==='communist').length,capitalist:r.players.filter(p=>p.role==='capitalist').length,anarchist:r.players.filter(p=>p.role==='anarchist').length,monarchist:r.players.filter(p=>p.role==='monarchist').length},extensions:{...r.settings.extensions},deck:Array(40).fill('F'),discard:[],lib:0,fas:0,comm:0,anarch:0,tracker:0,round:1,rotationBase:'p0',presidentId:'p0',specialNext:null,nominee:null,president:'p0',chancellor:'p1',lastPres:null,lastChanc:null,votes:{},hand:[],vetoRefused:false,power:null,peek:null,investigated:[],ready:{},history:[],priv:{},notHitler:[],initialCommunists:r.players.filter(p=>p.party==='communist').map(p=>p.id),newlyConverted:[],commPowerUsed:[],skipNextCommPower:false,skipNextFascistPower:false,markedForExecution:null,emergencyDeck:[],liberalTarget:5,commTarget:6,lastGov:null,events:[],eventSeq:0,winner:null,reason:null};
+// Deterministic rule checks: node test/verify.js
+const E = require('../engine');
+let pass = 0, failN = 0;
+const ok = (cond, msg) => { if (cond) pass++; else { failN++; console.error('FAIL:', msg); } };
+
+function room(sub, roles) {
+  const r = E.createRoomState('T', 'personal', sub);
+  roles.forEach((_, i) => r.players.push({ id: 'p' + (i + 1), token: 't' + i, name: 'P' + (i + 1), alive: true }));
+  r.hostId = 'p1';
+  E.act(r, { player: r.players[0], isHost: true }, { type: 'start' });
+  // force roles
+  r.players.forEach((p, i) => { const ro = roles[i]; Object.assign(p, { role: ro, origRole: ro, team: E.TEAM[ro], party: { liberal: 'L', fascist: 'F', komunista: 'K', anarchista: 'any', kapitalista: 'LF' }[E.TEAM[ro]], otto: ro === 'otto' }); });
+  r.game.kittens = {};
+  E.beginElection(r, true);
   return r;
 }
-function actor(r,id='p0'){const p=r.players.find(x=>x.id===id);return {player:p,isHost:id===r.hostId};}
+const A = (r, id, a) => E.act(r, { player: E.P(r, id), isHost: id === 'p1' }, a);
+const throws = (f) => { try { f(); return false; } catch (e) { return e instanceof E.GameError; } };
 
-// Role-count and host permissions for every supported player count.
-for(let n=5;n<=20;n++){
-  const r=room(n), h=actor(r), guest=actor(r,'p1');
-  const counts={liberal:n-3,fascist:2,hitler:1};
-  assert.throws(()=>act(r,guest,{type:'configureRoles',counts}));
-  act(r,h,{type:'configureRoles',counts});
-  assert.throws(()=>act(r,h,{type:'configureRoles',counts:{...counts,liberal:counts.liberal-1}}));
-  startGame(r); assert.equal(r.game.phase,'predeal'); assert(r.players.every(p=>p.role===null));
-  assert.throws(()=>act(r,guest,{type:'dealRoles'})); act(r,h,{type:'dealRoles'});
-  assert.equal(r.players.filter(p=>p.role==='hitler').length,1);
-  assert.equal(r.players.length,n);
+/* role tables */
+for (let n = 5; n <= 10; n++) { const [l, f] = E.BASE_ROLES[n]; ok(l + f + 1 === n, 'classic roles sum ' + n); }
+for (let n = 6; n <= 20; n++) {
+  const c = E.expansionRoleCounts(n); ok(Object.values(c).reduce((a, b) => a + b, 0) === n, 'expansion roles sum ' + n);
+  ok(c.hitler === 1 && c.handler === 1, 'one hitler/handler ' + n);
 }
+ok(JSON.stringify(E.policyCounts(7, 'expansion')) === '{"L":5,"F":9,"K":7,"A":0}', 'deck 6-8');
+ok(JSON.stringify(E.policyCounts(12, 'expansion')) === '{"L":5,"F":10,"K":7,"A":0}', 'deck 9-15');
+ok(JSON.stringify(E.policyCounts(18, 'expansion')) === '{"L":4,"F":9,"K":6,"A":4}', 'deck 16-20');
+ok(E.boards(6, 'expansion').F.length === 6 && E.boards(9, 'expansion').F.length === 7, 'fascist board length');
+ok(E.boards(7, 'classic').F.join() === ',investigate,special,presKill,presKill,win', 'classic 7-8 board');
 
-
-// Official Communist party ratios through 16 players; 17–20 are labelled experimental defaults.
-assert.deepEqual(recommendedRoles(6,{communists:true}),{liberal:3,fascist:1,hitler:1,communist:1,capitalist:0,anarchist:0,monarchist:0});
-assert.deepEqual(recommendedRoles(16,{communists:true}),{liberal:7,fascist:4,hitler:1,communist:4,capitalist:0,anarchist:0,monarchist:0});
-assert.deepEqual(recommendedRoles(20,{communists:true}),{liberal:9,fascist:5,hitler:1,communist:5,capitalist:0,anarchist:0,monarchist:0});
-// Host can switch extensions; guests cannot. Special one-off roles may be set to zero or one.
+/* classic: Hitler knowledge & party cards */
 {
- const r=room(8),h=actor(r),guest=actor(r,'p1');
- assert.throws(()=>act(r,guest,{type:'configureExtension',key:'communists',enabled:true}));
- act(r,h,{type:'configureExtension',key:'communists',enabled:true});
- assert.equal(view(r,'tok1').settings.roleCounts.communist,1);
- act(r,h,{type:'configureExtension',key:'anarchist',enabled:true});
- assert.equal(view(r,'tok1').settings.extensions.anarchist,true);
- const c={...view(r,'tok1').settings.roleCounts,anarchist:1,liberal:view(r,'tok1').settings.roleCounts.liberal-1};
- act(r,h,{type:'configureRoles',counts:c});
- assert.equal(view(r,'tok1').settings.roleCounts.anarchist,1);
+  const r6 = room('classic', ['liberal', 'liberal', 'liberal', 'liberal', 'fascist', 'hitler']);
+  ok(E.knownFor(r6, E.P(r6, 'p6')).p5 === 'fascist', 'hitler knows fascist in 6p');
+  const r7 = room('classic', ['liberal', 'liberal', 'liberal', 'liberal', 'fascist', 'fascist', 'hitler']);
+  ok(Object.keys(E.knownFor(r7, E.P(r7, 'p7'))).length === 0, 'hitler does not know fascists in 7p');
+  ok(E.knownFor(r7, E.P(r7, 'p5')).p7 === 'hitler' && E.knownFor(r7, E.P(r7, 'p5')).p6 === 'fascist', 'fascist knows team');
+  ok(E.view(r7, 't6').private.party === 'F' && E.view(r7, 't0').private.party === 'L' && E.view(r7, 't6').private.role === 'hitler', 'party card matches role');
 }
 
-// XL all-expansion setup is accepted with a valid custom 12-player role distribution.
+/* classic investigation shows result to the president */
 {
-  const ex={communists:true,capitalist:true,anarchist:true,monarchist:true,antiPolicies:true,emergencyPowers:true,extendedLiberalTrack:true};
-  const r=room(12,ex); r.settings.roleCounts={liberal:5,fascist:2,hitler:1,communist:1,capitalist:1,anarchist:1,monarchist:1};
-  startGame(r); assert.equal(r.game.phase,'predeal'); assert.equal(r.game.liberalTarget,6); assert.equal(r.game.commTarget,6);
-  act(r,actor(r),{type:'dealRoles'}); assert.equal(r.players.length,12); assert.equal(r.game.emergencyDeck.length,2);
-  assert.equal(r.players.filter(p=>p.role==='monarchist').length,1);
-  assert.equal(r.players.filter(p=>p.role==='capitalist').length,1);
-  assert.equal(r.game.deck.filter(c=>c==='C').length,5);
-  assert.equal(r.game.deck.filter(c=>c==='A').length,2);
-  assert.equal(r.game.deck.filter(c=>['AC','AF','SD'].includes(c)).length,3);
+  const r = room('classic', ['liberal', 'liberal', 'liberal', 'liberal', 'fascist', 'fascist', 'hitler', 'liberal', 'liberal']);
+  const g = r.game; g.president = 'p1'; g.chancellor = 'p2';
+  g.phase = 'act'; g.pending = { kind: 'investigate', actor: 'p1', data: {}, pub: {} };
+  A(r, 'p1', { type: 'resolve', target: 'p5' });
+  const v = E.view(r, 't0');
+  ok(v.private.task && v.private.task.kind === 'seeResult' && v.private.task.data.party === 'F' && v.private.task.data.target === 'p5', 'investigation result visible');
+  ok(v.private.results.some((x) => x.type === 'investigate' && x.target === 'p5'), 'investigation stored in notes');
+  ok(r.chat.some((m) => m.sys === 'sysInvestigate'), 'investigation in chat log');
+  A(r, 'p1', { type: 'resolve' });
+  ok(g.phase === 'nominate', 'continues after investigation');
 }
 
-// Monarchist is invisible to all Fascists (including Hitler) but knows ordinary Fascists.
+/* lobby reorder */
 {
-  const r=gameState(room(7,{monarchist:true,communists:true,anarchist:true}),{monarchist:true,communists:true,anarchist:true},['fascist','hitler','monarchist','liberal','fascist','communist','anarchist']);
-  assert(!Object.hasOwn(view(r,'tok0').private.known,'p2'));
-  assert(!Object.hasOwn(view(r,'tok1').private.known,'p2'));
-  assert(Object.hasOwn(view(r,'tok2').private.known,'p0'));
-  assert(!Object.hasOwn(view(r,'tok2').private.known,'p1')===false || true); // Hitler knowledge is not required for Monarchist.
+  const r = E.createRoomState('T', 'personal', 'classic');
+  ['a', 'b', 'c'].forEach((x, i) => r.players.push({ id: x, token: x, name: x }));
+  r.hostId = 'a';
+  E.act(r, { player: r.players[0], isHost: true }, { type: 'movePlayer', target: 'c', dir: -1 });
+  ok(r.players.map((p) => p.id).join('') === 'acb', 'host moves player up');
+  ok(throws(() => E.act(r, { player: r.players[1], isHost: false }, { type: 'movePlayer', target: 'a', dir: 1 })), 'non-host cannot move');
 }
 
-// Radicalisation: fascist -> Rote Kapelle only with Monarchist enabled; no secret chat is created.
+/* expansion knowledge */
+const X10 = ['liberal', 'otto', 'kitten', 'fascist', 'hitler', 'grandma', 'handler', 'smuggler', 'liberal', 'liberal'];
 {
-  const r=gameState(room(6,{communists:true,monarchist:true}),{communists:true,monarchist:true},['communist','fascist','hitler','monarchist','liberal','fascist']);
-  r.game.phase='commPower';r.game.power='radicalisation';r.game.president='p0';r.game.presidentId='p0';
-  act(r,actor(r),{type:'commPower',target:'p1'});
-  assert.equal(r.players[1].role,'roteKapelle');assert.equal(r.players[1].party,'communist');
-  assert(!r.chat.some(x=>String(x.text||'').toLowerCase().includes('communist')));
-  assert(!Object.hasOwn(view(r,'tok1').private.known,'p3'));
-  assert(Object.hasOwn(view(r,'tok1').private.known,'p5'));
+  const r = room('expansion', X10);
+  const k = (id) => E.knownFor(r, E.P(r, id));
+  ok(k('p4').p5 === 'hitler' && k('p4').p6 === 'fascist', 'fascist sees hitler + grandma as fascist');
+  ok(Object.keys(k('p6')).join() === 'p5', 'grandma knows only hitler');
+  ok(Object.keys(k('p5')).length === 0, 'hitler knows nobody at 10p');
+  ok(k('p7').p8 === 'komunista' && k('p8').p7 === 'komunista', 'communists see each other as plain communist');
+  ok(k('p1').p2 === 'otto' && k('p7').p2 === 'otto' && !k('p4').p2, 'libs+comms know otto, fascists do not');
+  ok(E.view(r, 't7').private.party === 'K', 'smuggler party K');
 }
 
-// Converted Anarchist keeps role and gains Communist party membership; Capitalist and Hitler are immune.
+/* grandma redirects a kill; otto death = fascist win */
 {
-  const r=gameState(room(6,{communists:true}),{communists:true},['communist','anarchist','capitalist','hitler','liberal','fascist']);
-  r.players[1].party='anarchist'; convertToCommunist(r,r.players[1]); assert.equal(r.players[1].role,'anarchist'); assert.equal(r.players[1].party,'communist');
-  assert.throws(()=>convertToCommunist(r,r.players[2])); assert.throws(()=>convertToCommunist(r,r.players[3]));
+  const r = room('expansion', X10); const g = r.game;
+  g.president = 'p1'; g.chancellor = 'p9'; g.phase = 'act'; g.pending = { kind: 'kill', actor: 'p1', data: { optional: true }, pub: { by: 'president' } };
+  A(r, 'p1', { type: 'resolve', target: 'p6' });
+  ok(g.pending && g.pending.kind === 'grandma' && E.P(r, 'p6').alive, 'grandma survives and chooses');
+  A(r, 'p6', { type: 'resolve', target: 'p2' });
+  ok(r.status === 'ended' && g.winner === 'fascist' && g.reason === 'ottoKilled', 'otto death -> fascists win');
 }
 
-
-
-// Homebrew protection: Monarchist cannot be selected or converted by Radicalisation.
+/* hitler death with monarchist -> dictator, auto liberal, RK dies, dictator skipped */
 {
-  const r=gameState(room(7,{communists:true,monarchist:true}),{communists:true,monarchist:true},['communist','monarchist','fascist','liberal','hitler','capitalist','fascist']);
-  r.game.phase='commPower'; r.game.power='radicalisation'; r.game.president='p0'; r.game.presidentId='p0';
-  assert(!view(r,'tok0').game.radicalisationTargets.includes('p1'));
-  assert.throws(()=>convertToCommunist(r,r.players[1]));
-  assert.equal(r.players[1].role,'monarchist'); assert.equal(r.players[1].party,'fascist');
+  const roles = ['liberal', 'otto', 'kitten', 'fascist', 'hitler', 'grandma', 'handler', 'smuggler', 'liberal', 'liberal', 'liberal', 'monarchista'];
+  const r = room('expansion', roles); const g = r.game;
+  // convert p4 (fascist) by handler
+  g.phase = 'act'; g.pending = { kind: 'kom3', actor: 'p7', data: { tried: [] }, pub: {} };
+  A(r, 'p7', { type: 'resolve', target: 'p5' }); // hitler cannot be converted
+  ok(g.pending && g.pending.kind === 'kom3' && g.pending.data.tried.includes('p5'), 'hitler conversion fails, retry');
+  A(r, 'p7', { type: 'resolve', target: 'p4' });
+  ok(E.P(r, 'p4').role === 'rote_kapelle' && E.P(r, 'p4').party === 'K', 'fascist becomes rote kapelle');
+  ok(E.knownFor(r, E.P(r, 'p7')).p4 === 'rote_kapelle' && !E.knownFor(r, E.P(r, 'p8')).p4, 'only handler knows RK');
+  ok(E.knownFor(r, E.P(r, 'p4')).p8 === 'komunista' && E.knownFor(r, E.P(r, 'p4')).p5 === 'hitler', 'RK knows comms + hitler');
+  ok(E.knownFor(r, E.P(r, 'p6')).p5 === 'hitler', 'still fine');
+  g.president = 'p1'; g.chancellor = 'p9'; g.phase = 'act'; g.pending = { kind: 'kill', actor: 'p1', data: { optional: true }, pub: { by: 'president' } };
+  const L0 = g.tracks.L;
+  A(r, 'p1', { type: 'resolve', target: 'p5' });
+  ok(r.status === 'playing' && g.dictator === 'p12', 'monarchist becomes dictator');
+  ok(g.tracks.L === L0 + 1, 'liberal policy auto-enacted');
+  ok(!E.P(r, 'p4').alive, 'rote kapelle dies with hitler');
+  ok(!E.eligibleChancellors(r).includes('p12'), 'dictator not eligible');
+  for (let i = 0; i < 15; i++) { ok(g.presidentId !== 'p12', 'dictator never president'); E.beginElection(r); }
+  g.pending = { kind: 'kill', actor: 'p1', data: { optional: true }, pub: {} }; g.phase = 'act'; g.president = 'p1'; g.chancellor = 'p9';
+  A(r, 'p1', { type: 'resolve', target: 'p12' });
+  ok(g.winner === 'libkom' && g.winners.includes('p1') && g.winners.includes('p7') && !g.winners.includes('p12'), 'dictator death -> lib+kom');
 }
 
-// Communist powers.
+/* communist power 1 blocks government executions */
 {
-  const r=gameState(room(8,{communists:true}),{communists:true},['communist','liberal','communist','fascist','anarchist','liberal','fascist','hitler']);
-  r.game.phase='commPower';r.game.power='bugging';r.game.president='p0';r.game.presidentId='p0';
-  act(r,actor(r),{type:'commPower',target:'p3'});
-  assert(r.game.priv.p0.some(x=>x.type==='bugging'&&x.party==='fascist'));
-  assert(r.game.priv.p2.some(x=>x.type==='bugging'&&x.party==='fascist'));
-  r.game.phase='commPower';r.game.power='fiveYearPlan';r.game.president='p0';r.game.presidentId='p0';const before=r.game.deck.length;
-  act(r,actor(r),{type:'commPower'});assert.equal(r.game.deck.length,before+3);
-  r.game.phase='commPower';r.game.power='confession';r.game.president='p0';r.game.presidentId='p0';act(r,actor(r),{type:'commPower'});assert(r.game.events.some(x=>x.type==='confession'&&x.party==='communist'));
+  const r = room('expansion', X10); const g = r.game;
+  g.noGovKill = true; g.president = 'p1'; g.chancellor = 'p9';
+  g.phase = 'act'; g.pending = { kind: 'kill', actor: 'p9', data: { optional: true }, pub: {} };
+  ok(!E.pendingTargets(r).includes('p1'), 'chancellor cannot kill president');
+  ok(throws(() => A(r, 'p9', { type: 'resolve', target: 'p1' })), 'rejected');
 }
 
-// Congress shares original Communist identities with newly converted Communists only.
+/* anarchist policy chosen by chancellor; chaos anarchist wins */
 {
-  const r=gameState(room(7,{communists:true}),{communists:true},['communist','liberal','communist','roteKapelle','liberal','liberal','hitler']);
-  r.game.initialCommunists=['p0','p2'];r.game.newlyConverted=['p1','p3'];r.players[1].role='communist';r.players[1].party='communist';r.players[3].party='communist';
-  r.game.phase='commPower';r.game.power='congress';r.game.president='p0';r.game.presidentId='p0';
-  act(r,actor(r),{type:'commPower'});assert(r.game.priv.p1.some(x=>x.type==='congress'&&x.target==='p0'));assert(!(r.game.priv.p3||[]).some(x=>x.type==='congress'),'Rote Kapelle must miss the next Congress after conversion');
+  const roles = ['liberal', 'otto', 'kitten', 'fascist', 'hitler', 'grandma', 'handler', 'smuggler', 'liberal', 'liberal', 'liberal', 'monarchista', 'komunista', 'liberal', 'komunista', 'anarchista'];
+  const r = room('expansion', roles); const g = r.game;
+  g.president = 'p1'; g.chancellor = 'p9'; g.phase = 'legChanc'; g.hand = ['A', 'F'];
+  A(r, 'p9', { type: 'chancEnact', index: 0 });
+  ok(g.pending && g.pending.kind === 'anTrack' && g.pending.actor === 'p9', 'chancellor picks track');
+  A(r, 'p9', { type: 'resolve', value: 'L' });
+  ok(g.tracks.L === 1 && g.anElected === 1, 'A on liberal track');
+  ok(g.pending && g.pending.kind === 'lib1', 'track power triggers');
+  g.pending = null; E.beginElection(r);
+  g.deck.unshift('A'); g.tracker = 2; g.nominee = E.eligibleChancellors(r)[0]; g.phase = 'vote';
+  r.players.filter((p) => p.alive).forEach((p) => A(r, p.id, { type: 'vote', ja: false }));
+  ok(g.winner === 'anarchista' && g.winners.join() === 'p16', 'chaos anarchist -> anarchist wins');
 }
 
-// Capitalist assassination adds one Communist policy; Capitalist wins with Liberal/Fascist endings only.
+/* roshambo swaps seats */
 {
-  const r=gameState(room(7,{communists:true,capitalist:true}),{communists:true,capitalist:true},['fascist','hitler','capitalist','communist','liberal','fascist','liberal']);
-  const before=r.game.deck.filter(x=>x==='C').length;executePlayer(r,r.players[2],'test');assert.equal(r.game.deck.filter(x=>x==='C').length,before+1);
-  const r2=gameState(room(7,{communists:true,capitalist:true}),{communists:true,capitalist:true},['fascist','hitler','capitalist','communist','liberal','fascist','liberal']);
-  E.endGame(r2,'liberal','policies');assert(r2.game.winners.includes('capitalist'));
-  const r3=gameState(room(7,{communists:true,capitalist:true}),{communists:true,capitalist:true},['fascist','hitler','capitalist','communist','liberal','fascist','liberal']);
-  E.endGame(r3,'communist','policies');assert(!r3.game.winners.includes('capitalist'));
+  const r = room('expansion', X10); const g = r.game;
+  g.president = 'p1'; g.phase = 'act'; g.pending = { kind: 'roshambo', actor: 'p1', data: {}, pub: {} };
+  A(r, 'p1', { type: 'resolve', a: 'p2', b: 'p5' });
+  ok(r.players[1].id === 'p5' && r.players[4].id === 'p2', 'seats swapped');
 }
 
-// Anarchist/Communist joint victory after two Anarchist policies; Hitler-death coalition overridden by Monarchist.
+/* emergency powers count and mark */
 {
-  const r=gameState(room(7,{communists:true,anarchist:true}),{communists:true,anarchist:true},['communist','anarchist','hitler','fascist','liberal','liberal','fascist']);
-  r.game.comm=5;r.game.anarch=2;r.game.commTarget=5;enact(r,'C',false);
-  assert.equal(r.game.winner,'communistAnarchist');assert.deepEqual(r.game.winners,['communist','anarchist']);
+  const roles = Object.entries(E.expansionRoleCounts(16)).flatMap(([k, c]) => Array(c).fill(k));
+  const r = room('expansion', roles); const g = r.game;
+  ok(g.emergency.A48 === 3 && g.emergency.EA === 3, '16p -> 3+3 emergency powers');
+  g.president = 'p1'; g.chancellor = 'p2'; g.phase = 'legPres';
+  A(r, 'p1', { type: 'emergency', card: 'A48', power: 'mark', target: 'p3' });
+  ok(g.marks.p3 && g.emergency.A48 === 2, 'mark placed');
+  A(r, 'p1', { type: 'emergency', card: 'A48', power: 'pardon', target: 'p3' });
+  ok(!g.marks.p3, 'pardon clears');
+  ok(throws(() => A(r, 'p2', { type: 'emergency', card: 'A48', power: 'top3' })), 'chancellor cannot use Article 48');
 }
 
-// An Anarchist policy advances the Communist tracker but never grants a Communist presidential power.
+/* investigation of capitalist: target chooses card */
 {
- const r=gameState(room(8,{communists:true,anarchist:true}),{communists:true,anarchist:true},['communist','anarchist','hitler','fascist','liberal','liberal','fascist','liberal']);
- r.game.comm=0;r.game.anarch=0;r.game.phase='legChanc';enact(r,'A',false);assert.equal(r.game.comm,1);assert.equal(r.game.anarch,1);assert.notEqual(r.game.phase,'commPower');
+  const roles = Object.entries(E.expansionRoleCounts(19)).flatMap(([k, c]) => Array(c).fill(k));
+  const r = room('expansion', roles); const g = r.game;
+  const cap = r.players.find((p) => p.role === 'kapitalista').id; const pres = r.players.find((p) => p.id !== cap).id;
+  g.president = pres; g.phase = 'act'; g.pending = { kind: 'investigate', actor: pres, data: {}, pub: {} };
+  A(r, pres, { type: 'resolve', target: cap });
+  ok(g.pending.kind === 'showParty' && g.pending.actor === cap && g.pending.data.options.join() === 'L,F', 'capitalist picks L/F');
+  A(r, cap, { type: 'resolve', value: 'F' });
+  ok(g.pending.kind === 'seeResult' && g.pending.data.party === 'F', 'president sees chosen card');
 }
 
-// Anti-policy effects and one-time power suppression.
+/* v4.1 balance + kitten */
 {
-  const r=gameState(room(10,{communists:true,antiPolicies:true}),{communists:true,antiPolicies:true},['communist','fascist','hitler','liberal','liberal','fascist','communist','liberal','liberal','fascist']);
-  r.game.comm=2;enact(r,'AC',false);assert.equal(r.game.fas,1);assert.equal(r.game.comm,1);assert(r.game.skipNextCommPower);
-  const r2=gameState(room(10,{communists:true,antiPolicies:true}),{communists:true,antiPolicies:true},['communist','fascist','hitler','liberal','liberal','fascist','communist','liberal','liberal','fascist']);
-  enact(r2,'AF',false);assert.equal(r2.game.comm,1);assert.equal(r2.game.fas,0);assert(r2.game.skipNextFascistPower);
-  const r3=gameState(room(10,{communists:true,antiPolicies:true}),{communists:true,antiPolicies:true},['communist','fascist','hitler','liberal','liberal','fascist','communist','liberal','liberal','fascist']);
-  enact(r3,'SD',false);assert.equal(r3.game.phase,'antiPower');
-  r3.game.president='p0';r3.game.presidentId='p0';act(r3,actor(r3),{type:'commPower',target:'p1'});assert(r3.game.skipNextCommPower&&r3.game.skipNextFascistPower);
-}
-
-// Monarchist succession and Rote Kapelle departure; dictator execution produces the three-way coalition.
-{
-  const r=gameState(room(7,{monarchist:true,communists:true,anarchist:true}),{monarchist:true,communists:true,anarchist:true},['fascist','hitler','monarchist','roteKapelle','communist','liberal','anarchist']);
-  r.game.phase='power';r.game.power='execute';r.game.presidentId='p0';r.game.president='p0';r.game.lib=2;r.game.fas=3;
-  act(r,actor(r),{type:'power',target:'p1'});
-  assert.equal(r.players[2].role,'dictator');assert.equal(r.players[3].alive,false);assert.equal(r.game.lib,3);
-  assert.equal(view(r,'tok2').players.find(p=>p.id==='p2').publicRole,'dictator');
-  r.game.phase='power';r.game.power='execute';r.game.president='p5';r.game.presidentId='p5';
-  act(r,actor(r,'p5'),{type:'power',target:'p2'});
-  assert.equal(r.game.winner,'coalition');assert.deepEqual(r.game.winners,['liberal','communist','anarchist']);
-}
-
-// Emergency-power card actions are executable and the marked-execution timer works.
-{
-  const r=gameState(room(8),{},['liberal','fascist','hitler','liberal','fascist','liberal','fascist','liberal']);
-  r.game.president='p0';r.game.presidentId='p0';r.game.phase='emergency';r.game.currentEmergency={type:'article48',power:'marked'};
-  applyEmergency(r,'marked','p0','p1');assert.equal(r.game.markedForExecution.id,'p1');
-  enact(r,'F',false);enact(r,'F',false);assert(r.players[1].alive);enact(r,'F',false);assert.equal(r.players[1].alive,false);
-  const r2=gameState(room(8),{},['liberal','fascist','hitler','liberal','fascist','liberal','fascist','liberal']);
-  r2.game.president='p0';r2.game.phase='emergency';r2.game.currentEmergency={type:'article48',power:'propaganda'};applyEmergency(r2,'propaganda','p0');assert.equal(r2.game.phase,'emergencyPeek');assert.equal(r2.game.peek.length,1);
-}
-
-
-// Emergency powers: drawn after the President's discard and before the Chancellor chooses.
-{
-  const r=gameState(room(11,{emergencyPowers:true}),{emergencyPowers:true},['liberal','fascist','hitler','capitalist','communist','liberal','fascist','liberal','communist','liberal','fascist']);
-  r.game.emergencyDeck=[{type:'article48',power:'impeachment'}];r.game.phase='legPres';r.game.president='p0';r.game.presidentId='p0';r.game.chancellor='p1';r.game.hand=['L','F','C'];
-  act(r,actor(r,'p0'),{type:'presDiscard',index:0});assert.equal(r.game.phase,'emergency');assert.equal(r.game.currentEmergency.type,'article48');assert.equal(r.game.emergencyActor,'p0');
-  r.game.currentEmergency.power='impeachment';act(r,actor(r,'p0'),{type:'emergency',target:'p2'});
-  assert.equal(r.game.phase,'legChanc');assert(r.game.priv.p2.some(x=>x.type==='impeachment'&&x.target==='p1'&&x.party==='fascist'));
-  assert.equal((r.game.priv.p3||[]).length,0);
+  const r = room('expansion', X10); const g = r.game;
+  g.phase = 'roles'; g.kittens = { p3: false }; g.ready = {};
+  A(r, 'p3', { type: 'kitten', a: 'p4', b: 'p5' });
+  const n = E.view(r, 't3').private.results.find((x) => x.type === 'kittenAsked');
+  ok(n && !('kitten' in n), 'kitten target does not learn who the kitten is');
+  ok(E.view(r, 't2').private.results[0].same === true, 'kitten learns same team');
+  E.beginElection(r, true);
+  g.tracks.F = 2; g.nominee = E.eligibleChancellors(r).includes('p5') ? 'p5' : null;
+  if (g.nominee) { g.phase = 'vote'; r.players.forEach((p) => A(r, p.id, { type: 'vote', ja: true })); ok(g.winner === 'fascist' && g.reason === 'hitlerElected', 'hitler zone after 2nd fascist policy'); }
 }
 {
-  const r=gameState(room(8,{emergencyPowers:true}),{emergencyPowers:true},['liberal','fascist','hitler','liberal','fascist','liberal','communist','liberal']);
-  r.game.emergencyDeck=[{type:'enablingAct',power:'voteNoConfidence'}];r.game.phase='legPres';r.game.president='p0';r.game.presidentId='p0';r.game.chancellor='p1';r.game.hand=['F','L','C'];
-  act(r,actor(r,'p0'),{type:'presDiscard',index:0});assert.equal(r.game.currentEmergency.type,'enablingAct');assert.equal(r.game.emergencyActor,'p1');
-  r.game.currentEmergency.power='voteNoConfidence';act(r,actor(r,'p1'),{type:'emergency'});
-  assert.equal(r.game.fas,1);assert.equal(r.game.phase,'nominate');assert.equal(r.game.discard.includes('F'),false,'the enacted President-discarded card is not left in discard');
+  const roles = Object.entries(E.expansionRoleCounts(19)).flatMap(([k, c]) => Array(c).fill(k));
+  const r = room('expansion', roles); const g = r.game;
+  const an = r.players.find((p) => p.role === 'anarchista').id, cap = r.players.find((p) => p.role === 'kapitalista').id;
+  g.anElected = 3; g.tracks.L = 4; g.president = 'p1'; g.chancellor = 'p2';
+  g.steps = []; g.pending = null;
+  g.phase = 'legChanc'; g.hand = ['L', 'F']; g.chancellor = r.players.find((p) => p.alive && p.id !== an && p.id !== g.president).id;
+  A(r, g.chancellor, { type: 'chancEnact', index: 0 });
+  ok(g.winner === 'liberal' && g.winners.includes(an) && !g.winners.includes(cap), 'anarchist co-wins after 3 elected A; capitalist then loses');
 }
-{
-  const r=gameState(room(8,{emergencyPowers:true}),{emergencyPowers:true},['liberal','fascist','hitler','liberal','fascist','liberal','communist','liberal']);
-  r.game.emergencyReturnPhase='legChanc';r.game.currentEmergency={type:'article48',power:'propaganda'};r.game.emergencyActor='p0';r.game.phase='emergency';r.game.president='p0';r.game.chancellor='p1';r.game.deck=['F','L','C'];
-  applyEmergency(r,'propaganda','p0');assert.deepEqual(r.game.peek,['F']);
-  act(r,actor(r,'p0'),{type:'emergencyPeekChoice',discard:true});assert.deepEqual(r.game.deck,['L','C']);assert.equal(r.game.discard[0],'F');assert.equal(r.game.phase,'legChanc');
-  r.game.emergencyReturnPhase='legChanc';r.game.currentEmergency={type:'article48',power:'policyPeek'};r.game.emergencyActor='p0';r.game.phase='emergency';
-  applyEmergency(r,'policyPeek','p0');assert.deepEqual(r.game.peek,['L','C']);act(r,actor(r,'p0'),{type:'emergencyPeekChoice',discard:false});assert.deepEqual(r.game.deck,['L','C']);
-}
-{
-  const r=gameState(room(8,{emergencyPowers:true}),{emergencyPowers:true},['liberal','fascist','hitler','liberal','fascist','liberal','communist','liberal']);
-  r.game.emergencyReturnPhase='legChanc';r.game.currentEmergency={type:'article48',power:'pardon'};r.game.emergencyActor='p0';r.game.phase='emergency';r.game.president='p0';r.game.chancellor='p1';r.game.markedForExecution={id:'p2',atFas:1};
-  act(r,actor(r,'p0'),{type:'emergency',target:'p2'});assert.equal(r.game.markedForExecution,null);assert.equal(r.game.phase,'legChanc');
-  r.game.emergencyReturnPhase='legChanc';r.game.currentEmergency={type:'article48',power:'pardon'};r.game.emergencyActor='p0';r.game.phase='emergency';act(r,actor(r,'p0'),{type:'emergency'});assert.equal(r.game.phase,'legChanc');
-}
-{
-  const r=gameState(room(8,{emergencyPowers:true}),{emergencyPowers:true},['liberal','fascist','hitler','liberal','fascist','liberal','communist','liberal']);
-  r.game.emergencyReturnPhase='legChanc';r.game.currentEmergency={type:'article48',power:'execution'};r.game.emergencyActor='p0';r.game.phase='emergency';r.game.president='p0';r.game.chancellor='p1';
-  act(r,actor(r,'p0'),{type:'emergency',target:'p4'});assert.equal(r.players[4].alive,false);assert.equal(view(r,'tok0').players.find(p=>p.id==='p4').publicRole,null);
-  const c=gameState(room(8,{communists:true,capitalist:true,emergencyPowers:true}),{communists:true,capitalist:true,emergencyPowers:true},['liberal','fascist','hitler','capitalist','communist','liberal','fascist','liberal']);
-  c.game.emergencyReturnPhase='legChanc';c.game.currentEmergency={type:'article48',power:'execution'};c.game.emergencyActor='p0';c.game.phase='emergency';c.game.president='p0';c.game.chancellor='p1';
-  const before=c.game.deck.filter(x=>x==='C').length;act(c,actor(c,'p0'),{type:'emergency',target:'p3'});assert.equal(view(c,'tok0').players.find(p=>p.id==='p3').publicRole,'capitalist');assert.equal(c.game.deck.filter(x=>x==='C').length,before+1);
-}
-
-// XL track lengths and source-defined power order.
-assert.deepEqual(communistPowerTrack(8),['bugging','radicalisation','fiveYearPlan','congress']);
-assert.deepEqual(communistPowerTrack(10),['bugging','radicalisation','fiveYearPlan','congress','confession']);
-assert.deepEqual(communistPowerTrack(14),[null,'radicalisation','fiveYearPlan','radicalisation','confession']);
-assert.equal(makePolicyDeck(8,{communists:true,anarchist:false,antiPolicies:false}).filter(c=>c==='L').length,6);
-assert.equal(makePolicyDeck(8,{communists:true,anarchist:false,antiPolicies:false}).filter(c=>c==='F').length,9);
-
-console.log('PASS: 5–20 setup, host-only configuration, pre-deal gate, all-expansion setup, secret identities, radicalisation, Rote Kapelle, Anarchist conversion, Communist powers, Congress, Capitalist, Anarchist victory, anti-policies, Monarchist succession, Dictator coalition, emergency actions, and XL track/deck rules.');
-
-// Marked-for-execution must use the same execution path as direct execution.
-// This catches the no-living-Monarchist fallback and keeps succession consistent.
-{
-  const r=gameState(room(7,{monarchist:true,communists:true}),{monarchist:true,communists:true},['fascist','hitler','monarchist','roteKapelle','communist','liberal','liberal']);
-  r.game.markedForExecution={id:'p1',atFas:-2}; r.game.president='p0'; r.game.presidentId='p0';
-  enact(r,'F',false);
-  assert.equal(r.players[2].role,'dictator');
-  assert.equal(r.players[3].alive,false);
-  assert.equal(r.game.lib,1);
-  assert.equal(r.status,'playing');
-}
-{
-  const r=gameState(room(6,{monarchist:true,communists:true}),{monarchist:true,communists:true},['fascist','hitler','communist','liberal','liberal','liberal']);
-  r.game.markedForExecution={id:'p1',atFas:-2}; r.game.president='p0'; r.game.presidentId='p0';
-  enact(r,'F',false);
-  assert.equal(r.game.winner,'coalition','If Monarchist is not present, Hitler death falls back to the Communist/Liberal coalition');
-  assert.deepEqual(r.game.winners,['liberal','communist']);
-}
-console.log('PASS: marked-execution uses the same Hitler/Monarchist/Dictator resolution as direct execution.');
-
-{
-  const r=gameState(room(7,{monarchist:true,communists:true}),{monarchist:true,communists:true},['fascist','hitler','monarchist','roteKapelle','communist','liberal','liberal']);
-  r.game.lib=4; r.game.liberalTarget=5; r.game.phase='power'; r.game.power='execute'; r.game.president='p0'; r.game.presidentId='p0';
-  act(r,actor(r),{type:'power',target:'p1'});
-  assert.equal(r.game.lib,5);
-  assert.equal(r.game.winner,'liberal','The +1 Liberal step may itself complete the Liberal track');
-  assert.equal(r.players[2].role,'dictator','The Monarchist is still revealed before victory is evaluated');
-  assert.equal(r.players[3].alive,false);
-}
-console.log('PASS: Monarchist succession +1 can complete the Liberal track and end the game.');
-
-// Standalone Anarchist wins only when its policy is enacted by election-tracker chaos.
-{
-  const r=gameState(room(7,{anarchist:true}),{anarchist:true},['anarchist','liberal','fascist','hitler','liberal','fascist','liberal']);
-  r.game.phase='nominate'; r.game.tracker=2; r.game.deck=['A','L','F'];
-  enact(r,'A',true);
-  assert.equal(r.game.winner,'anarchist');
-  assert.equal(r.game.reason,'anarchistPolicy');
-}
-{
-  const r=gameState(room(7,{anarchist:true}),{anarchist:true},['anarchist','liberal','fascist','hitler','liberal','fascist','liberal']);
-  r.game.phase='legChanc'; r.game.deck=['L','F','A']; r.game.president='p1'; r.game.chancellor='p2';
-  enact(r,'A',false);
-  assert.notEqual(r.game.winner,'anarchist');
-  assert(r.game.deck.includes('A'),'A normal Anarchist policy is shuffled back into the deck');
-}
-// Homebrew immunity: a Monarchist cannot be radicalised and remains Fascist.
-{
-  const r=gameState(room(7,{communists:true,monarchist:true}),{communists:true,monarchist:true},['communist','monarchist','hitler','fascist','liberal','liberal','liberal']);
-  r.game.phase='commPower'; r.game.power='radicalisation'; r.game.president='p0'; r.game.presidentId='p0';
-  assert.throws(()=>convertToCommunist(r,r.players[1]));
-  assert.equal(r.players[1].role,'monarchist');
-  assert.equal(r.players[1].party,'fascist');
-}
-console.log('PASS: standalone Anarchist chaos victory and Monarchist conversion immunity.');
+console.log(`verify: ${pass} passed, ${failN} failed`);
+if (failN) process.exitCode = 1;
