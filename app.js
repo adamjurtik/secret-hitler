@@ -13,7 +13,7 @@
     roleOpen: false, roleShown: false, rulesOpen: false, error: '', lastChat: 0, seen: -1, gameNo: -1, joinCode: '', busy: false,
     chatFilter: localStorage.getItem('sh_chatFilter') || 'all', stick: true
   };
-  const ovQueue = []; let ovTimer = null;
+  const ovQueue = []; let ovTimer = null, ovCurrent = null;
 
   function t(k, p) {
     let s = (I18N[lang] && I18N[lang][k]) || I18N.cs[k];
@@ -84,6 +84,7 @@
   function endSession(msg) {
     if (es) es.close(); es = null;
     localStorage.removeItem('sh_session'); session = null; V = null; screen = 'home';
+    ovQueue.length = 0; ovCurrent = null; clearTimeout(ovTimer); ovTimer = null; $('#overlay').hidden = true;
     closeModal(); render(); if (msg) toast(msg, 4000);
   }
   function setConn(lost) { const c = $('#conn'); c.hidden = !lost; c.textContent = t('reconnecting'); }
@@ -113,6 +114,7 @@
       g.events.filter((e) => e.seq > ui.seen).forEach((e) => queueEvent(e, v));
       ui.seen = g.eventSeq;
     }
+    queueNotices(v);
     const key = g ? g.phase + ':' + g.round + ':' + (g.pending ? g.pending.kind + (g.pending.actor || '') : '') : '';
     if (key !== ui.selKey) { ui.sel = null; ui.multi = []; ui.kom2 = [null, null, null]; ui.selKey = key; }
     const log = $('#chatLog');
@@ -122,6 +124,17 @@
   }
 
   /* ---------------------------------------------------------------- overlays */
+  // personal notices stay on screen until tapped, and survive a reload until then
+  function queueNotices(v) {
+    ((v.private && v.private.results) || []).forEach((r) => {
+      if (r.type !== 'youConverted' && r.type !== 'convertTried') return;
+      const id = `sh_seen_${session.token}_${v.gameNo}_${r.type}`;
+      if (localStorage.getItem(id) || ovQueue.some((i) => i.id === id) || (ovCurrent && ovCurrent.id === id)) return;
+      const text = r.type === 'youConverted' ? t('res_youConverted', { rk: r.rk ? t('res_youRk') : '' }) : t('res_convertTried');
+      ovQueue.push({ id, sticky: true, html: `<div class="ov-card"><div style="width:80px;margin:0 auto;color:var(--kom)">${ICON.kom3}</div><h2>${text}</h2><div class="type muted">${t('tapToClose')}</div></div>` });
+    });
+    if (!ovTimer && $('#overlay').hidden) nextOverlay();
+  }
   function queueEvent(e, v) {
     const name = (id) => { const p = v.players.find((x) => x.id === id); return p ? esc(p.name) : '?'; };
     let html = null, ms = 4200;
@@ -172,11 +185,12 @@
   function nextOverlay() {
     const ov = $('#overlay');
     clearTimeout(ovTimer); ovTimer = null;
-    const item = ovQueue.shift();
+    if (ovCurrent && ovCurrent.id) localStorage.setItem(ovCurrent.id, '1');
+    const item = ovCurrent = ovQueue.shift() || null;
     if (!item) { ov.hidden = true; return; }
     ov.className = 'overlay' + (V && V.isBoard ? ' board-screen-ov' : '');
     ov.innerHTML = item.html; ov.hidden = false;
-    ovTimer = setTimeout(nextOverlay, item.ms);
+    if (!item.sticky) ovTimer = setTimeout(nextOverlay, item.ms);
   }
   $('#overlay').addEventListener('click', nextOverlay);
 
@@ -201,6 +215,7 @@
       case 'kittenAsked': return t('res_kittenAsked');
       case 'converted': return t('res_converted', { name: nm(r.target), rk: r.rk ? t('res_rk') : '' });
       case 'youConverted': return t('res_youConverted', { rk: r.rk ? t('res_youRk') : '' });
+      case 'convertTried': return t('res_convertTried');
       case 'convertFail': return t('res_convertFail', { name: nm(r.target) });
     }
     return '';

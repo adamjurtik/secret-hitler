@@ -59,7 +59,7 @@ The classic mode implements the official base rules:
   - Communists see each other as "Communist" but not their exact role.
   - A converted player learns who the Communists are, and the Communists learn about them.
   - A converted Fascist becomes **Rote Kapelle**: they learn the Communists, but only the Handler knows who they are.
-  - Hitler, the Monarchist (Dictator) and the Capitalist cannot be converted, and the Handler then picks again.
+  - Converting Hitler, the Monarchist (Dictator) or the Capitalist looks successful to the Communists, but nothing changes, the power is spent and the target learns of the attempt.
 - **Dictator:** after Hitler's death the Monarchist becomes the public Dictator.
   - He can never be in government; his presidency is skipped and he cannot be Chancellor.
   - A Liberal policy is enacted automatically.

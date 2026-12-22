@@ -119,7 +119,7 @@ window.I18N = {
     res_investigate: 'Prověření: {name} → {party}', res_peek: 'Náhled balíčku: {cards}', res_viewDiscard: 'Vrchní odhozená karta: {card}',
     res_kitten: 'Kotě: {a} a {b} {same}', res_same: 'JSOU ve stejném týmu', res_diff: 'NEJSOU ve stejném týmu',
     res_kittenAsked: 'Kotě se na tebe podívalo (nevíš, kdo to je).', res_converted: 'Převedl(a) jsi {name}{rk}.', res_rk: ' – je z něj Rote Kapelle',
-    res_youConverted: 'Handler tě převedl na komunistu{rk}.', res_youRk: ' – jsi teď Rote Kapelle', res_convertFail: '{name} nešlo převést.',
+    res_youConverted: 'Handler tě převedl na komunistu{rk}.', res_youRk: ' – jsi teď Rote Kapelle', res_convertTried: 'Komunisté se tě pokusili převést. Zůstáváš, kým jsi.', tapToClose: 'Klepnutím zavřeš', res_convertFail: '{name} nešlo převést.',
 
     chat: 'Chat a průběh hry', chatPh: 'Napiš zprávu…', send: 'Odeslat', onlyMessages: 'jen zprávy', allLog: 'vše',
     rulesShort: 'Pravidla', yourSeat: 'Pořadí',
@@ -177,7 +177,7 @@ window.I18N = {
     rulesExpansion: `<h4>Týmy a cíle</h4><p><b>Liberálové</b>: plný liberální plán (L nebo A zákony) nebo smrt Hitlera (a případně Diktátora). <b>Fašisté</b>: plný fašistický plán, Hitler zvolený kancléřem po 2. fašistickém zákoně, nebo smrt Otta. <b>Komunisté</b>: plný komunistický plán nebo smrt Hitlera (a případně Diktátora). <b>Anarchista</b> a <b>Kapitalista</b> mají vlastní cíle (viz popis role).</p>
 <h4>Balíček</h4><p>6–8 hráčů: 9 F, 5 L, 7 K · 9–15 hráčů: 10 F, 5 L, 7 K · 16–20 hráčů: 9 F, 4 L, 6 K, 4 A. Anarchistický zákon položí kancléř na libovolný plán a prezident pak může použít Roshambo (prohození míst) nebo pěstní souboj.</p>
 <h4>Plány</h4><p>Každé pole plánu má pravomoc – najdeš ji přímo na hracím plánu. Fašistický plán má 6 polí (6–8 hráčů) nebo 7 polí (9+ hráčů).</p>
-<h4>Zvláštní pravidla</h4><p>Když je zabit Hitler, přijme se liberální zákon; žije-li Monarchista, stane se veřejným Diktátorem, který nesmí být ve vládě. Hitler, Monarchista a Kapitalista nemohou být převedeni na komunisty. Od 14 hráčů jsou ve hře mimořádné pravomoci (Článek 48 pro prezidenta, Zmocňovací zákon pro kancléře), 1+1 za každého hráče nad 13.</p>`
+<h4>Zvláštní pravidla</h4><p>Když je zabit Hitler, přijme se liberální zákon; žije-li Monarchista, stane se veřejným Diktátorem, který nesmí být ve vládě. Převod Hitlera, Monarchisty nebo Kapitalisty se komunistům jeví jako úspěšný, ale nic se nezmění, pravomoc propadne a dotyčný se o pokusu dozví. Od 14 hráčů jsou ve hře mimořádné pravomoci (Článek 48 pro prezidenta, Zmocňovací zákon pro kancléře), 1+1 za každého hráče nad 13.</p>`
   },
   en: {
     tagline: 'The year is 1932. The Weimar Republic trembles. There are fascists among you — and one of them is Secret Hitler.',
@@ -299,7 +299,7 @@ window.I18N = {
     res_investigate: 'Investigation: {name} → {party}', res_peek: 'Deck peek: {cards}', res_viewDiscard: 'Top discarded card: {card}',
     res_kitten: 'Kitten: {a} and {b} {same}', res_same: 'ARE on the same team', res_diff: 'are NOT on the same team',
     res_kittenAsked: 'The Kitten looked at you (you don’t know who it is).', res_converted: 'You converted {name}{rk}.', res_rk: ' — they are now Rote Kapelle',
-    res_youConverted: 'The Handler converted you to Communist{rk}.', res_youRk: ' — you are now Rote Kapelle', res_convertFail: '{name} could not be converted.',
+    res_youConverted: 'The Handler converted you to Communist{rk}.', res_youRk: ' — you are now Rote Kapelle', res_convertTried: 'The Communists tried to convert you. You remain who you were.', tapToClose: 'Tap to close', res_convertFail: '{name} could not be converted.',
 
     chat: 'Chat & game log', chatPh: 'Write a message…', send: 'Send', onlyMessages: 'messages only', allLog: 'everything',
     rulesShort: 'Rules', yourSeat: 'Seat',
@@ -357,6 +357,6 @@ window.I18N = {
     rulesExpansion: `<h4>Teams & goals</h4><p><b>Liberals</b>: full Liberal board (L or A policies) or death of Hitler (and eventually the Dictator). <b>Fascists</b>: full Fascist board, Hitler elected Chancellor after the 2nd Fascist policy, or Otto’s death. <b>Communists</b>: full Communist board or death of Hitler (and eventually the Dictator). The <b>Anarchist</b> and <b>Capitalist</b> have their own goals (see role).</p>
 <h4>Deck</h4><p>6–8 players: 9 F, 5 L, 7 K · 9–15: 10 F, 5 L, 7 K · 16–20: 9 F, 4 L, 6 K, 4 A. The Chancellor places an Anarchist policy on any board; the President may then use Roshambo (swap seats) or a fist fight.</p>
 <h4>Boards</h4><p>Every slot has a power, shown on the board. The Fascist board has 6 slots (6–8 players) or 7 slots (9+).</p>
-<h4>Special rules</h4><p>When Hitler is killed a Liberal policy is enacted; if the Monarchist is alive he becomes the public Dictator, who may not join any government. Hitler, the Monarchist and the Capitalist cannot be converted. From 14 players there are emergency powers (Article 48 for the President, Enabling Act for the Chancellor), 1+1 per player above 13.</p>`
+<h4>Special rules</h4><p>When Hitler is killed a Liberal policy is enacted; if the Monarchist is alive he becomes the public Dictator, who may not join any government. Converting Hitler, the Monarchist or the Capitalist looks successful to the Communists, but nothing changes, the power is spent and the target learns of the attempt. From 14 players there are emergency powers (Article 48 for the President, Enabling Act for the Chancellor), 1+1 per player above 13.</p>`
   }
 };

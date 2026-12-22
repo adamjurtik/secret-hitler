@@ -142,7 +142,7 @@ function startGame(room) {
   shuffle(roles);
   room.players.forEach((p, i) => {
     const r = roles[i];
-    Object.assign(p, { role: r, origRole: r, team: TEAM[r], party: PARTY[TEAM[r]], otto: r === 'otto', alive: true });
+    Object.assign(p, { role: r, origRole: r, team: TEAM[r], party: PARTY[TEAM[r]], otto: r === 'otto', fakeKom: false, alive: true });
   });
 
   const pc = policyCounts(n, room.subMode);
@@ -554,11 +554,13 @@ function resolve(room, me, a) {
     }
     case 'kom3': {
       const t = T();
-      if (['hitler', 'monarchista', 'kapitalista'].includes(t.role) || g.dictator === t.id) {
-        pd.data.tried.push(t.id);
-        privPush(g, me.id, { type: 'convertFail', target: t.id });
-        if (!pendingTargets(room).length) { log(room, 'sysKom3', {}, 'polK'); return resolvePending(room); }
-        pd.data.lastFail = t.id; return;
+      // looks like a success to the Communists, but nothing changes and the power is spent
+      if (['hitler', 'monarchista', 'kapitalista'].includes(t.role)) {
+        t.fakeKom = true;
+        privPush(g, me.id, { type: 'converted', target: t.id, rk: false });
+        privPush(g, t.id, { type: 'convertTried' });
+        log(room, 'sysKom3', {}, 'polK', { type: 'converted' });
+        return resolvePending(room);
       }
       const rk = t.team === 'fascist';
       t.role = rk ? 'rote_kapelle' : 'komunista'; t.team = 'komunista'; t.party = 'K';
@@ -840,6 +842,7 @@ function knownFor(room, me) {
         if (p.role === 'rote_kapelle') { if (me.role === 'handler') lab = 'rote_kapelle'; }
         else lab = 'komunista';
       }
+      if (me.team === 'komunista' && p.fakeKom && !lab) lab = 'komunista';
       if ((me.team === 'liberal' || me.team === 'komunista') && p.otto) lab = 'otto';
     }
     if (lab) res[p.id] = lab;
