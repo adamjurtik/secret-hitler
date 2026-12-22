@@ -93,8 +93,12 @@ const X10 = ['liberal', 'otto', 'kitten', 'fascist', 'hitler', 'grandma', 'handl
   const r = room('expansion', roles); const g = r.game;
   // convert p4 (fascist) by handler
   g.phase = 'act'; g.pending = { kind: 'kom3', actor: 'p7', data: { tried: [] }, pub: {} };
-  A(r, 'p7', { type: 'resolve', target: 'p5' }); // hitler cannot be converted
-  ok(g.pending && g.pending.kind === 'kom3' && g.pending.data.tried.includes('p5'), 'hitler conversion fails, retry');
+  A(r, 'p7', { type: 'resolve', target: 'p5' }); // fake success on hitler
+  ok(!g.pending || g.pending.kind !== 'kom3', 'hitler pick spends the power');
+  ok(E.P(r, 'p5').role === 'hitler' && E.P(r, 'p5').party !== 'K', 'hitler unchanged');
+  ok(E.knownFor(r, E.P(r, 'p7')).p5 === 'komunista', 'communists think hitler converted');
+  ok(g.priv.p5.some((x) => x.type === 'convertTried'), 'hitler is told');
+  g.phase = 'act'; g.pending = { kind: 'kom3', actor: 'p7', data: { tried: [] }, pub: {} };
   A(r, 'p7', { type: 'resolve', target: 'p4' });
   ok(E.P(r, 'p4').role === 'rote_kapelle' && E.P(r, 'p4').party === 'K', 'fascist becomes rote kapelle');
   ok(E.knownFor(r, E.P(r, 'p7')).p4 === 'rote_kapelle' && !E.knownFor(r, E.P(r, 'p8')).p4, 'only handler knows RK');
